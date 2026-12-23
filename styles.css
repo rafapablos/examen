@@ -14,3 +14,13 @@ button:focus-visible{outline:3px solid var(--go);outline-offset:2px}button:disab
 .why{border-top:1px solid var(--line);padding-top:16px;margin:18px 0}.score{font-size:52px;font-weight:700;line-height:1.1;margin:16px 0 4px}
 .note{padding:12px 14px;border:1px solid var(--line);border-radius:12px}
 .figure{display:block;max-width:100%;max-height:340px;margin:0 auto 18px;background:#fff;border-radius:10px;padding:8px}
+h3{font-size:17px;margin:20px 0 4px}section{border-top:1px solid var(--line);padding-top:2px;margin-top:16px}
+.points{margin:0 0 14px;padding-left:20px}.points li{margin:0 0 8px}
+.picked{border-color:var(--go);box-shadow:inset 0 0 0 1px var(--go);font-weight:600}.blank{border-style:dashed}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}.pair button{text-align:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:8px;margin-bottom:18px}.grid button{padding:0;margin:0;text-align:center;font-variant-numeric:tabular-nums}
+label{display:block;font-weight:600;margin:12px 0 6px}select,input:not([hidden]){font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:12px;width:100%;min-height:48px;padding:10px 14px;margin:0 0 14px}
+details{border-top:1px solid var(--line);padding:12px 0}summary{cursor:pointer;font-weight:600}details[open] summary{margin-bottom:12px}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:18px 14px;margin:18px 0}.tile strong{display:block;font-size:26px;line-height:1.2}
+.bars>div{margin:0 0 14px}.bars .num{white-space:normal;text-align:right;font-size:15px}.track{height:8px;border-radius:4px;background:var(--line);margin-top:6px;overflow:hidden}.fill{display:block;height:100%;background:var(--go);border-radius:0 4px 4px 0}
+.chart{width:100%;height:auto;display:block;margin-bottom:8px}.chart text{font-size:12px;fill:var(--soft)}.gridline{stroke:var(--line)}.pass{stroke:var(--soft);stroke-dasharray:4 4}.line{fill:none;stroke:var(--go);stroke-width:2}.dot{fill:var(--go);stroke:var(--bg);stroke-width:2}.hit{fill:transparent;cursor:pointer}
