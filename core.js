@@ -29,9 +29,12 @@ export function mistakes(log) {
   }
   return m;
 }
-// Same number of questions per topic; the remainder goes to random topics.
+// Same number of questions per topic; the remainder goes to random topics. Table drills (codes, acronyms) are at most a quarter of each pool.
 export function pickExam(questions, topics, n) {
-  const pools = shuffle(topics).map(t => shuffle(questions.filter(q => q.topic === t.id))), out = [];
+  const pools = shuffle(topics).map(t => {
+    const all = questions.filter(q => q.topic === t.id), main = all.filter(q => !q.drill), drill = shuffle(all.filter(q => q.drill));
+    return shuffle([...main, ...drill.slice(0, main.length ? Math.ceil(main.length / 3) : drill.length)]);
+  }), out = [];
   while (out.length < n && pools.some(p => p.length)) for (const p of pools) if (p.length && out.length < n) out.push(p.pop());
   return shuffle(out);
 }

@@ -1,5 +1,5 @@
 // Network first, so updates arrive when online; cached copy when offline.
-const CACHE = "examen-v4";
+const CACHE = "examen-v5";
 const FILES = ["./", "app.js", "core.js", "sync.js", "styles.css", "manifest.webmanifest", "icon-180.png", "icon-512.png"];
 self.addEventListener("install", e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); });
 self.addEventListener("activate", e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => clients.claim())));
