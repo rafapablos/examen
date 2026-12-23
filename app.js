@@ -277,8 +277,10 @@ async function autoSync() {
   await syncing; syncing = null; if (again) { again = false; return autoSync(); }
 }
 async function getPack() {
-  show(el("h1", {}, "Descargando preguntas"), soft("Puede tardar un poco."));
-  try { const sha = cfg.packRemote, p = await downloadPack(cfg); if (!validPack(p)) throw new Error("El archivo de preguntas no es válido."); cfg = { ...cfg, packLocal: sha }; await save({ pack: p, cfg }); setPack(p); home(`Contenido actualizado: ${p.questions.length} preguntas.`); }
+  const state = el("p", { className: "soft", role: "status" }, "Puede tardar un poco. No cierres la app.");
+  show(el("h1", {}, "Descargando preguntas"), state);
+  const store = { get: k => load("part:" + k), put: (k, v) => save({ ["part:" + k]: v }) };
+  try { const sha = cfg.packRemote, p = await downloadPack(cfg, store, (n, all) => state.textContent = `${n} de ${all} partes. No cierres la app.`); if (!validPack(p)) throw new Error("El archivo de preguntas no es válido."); cfg = { ...cfg, packLocal: sha }; await save({ pack: p, cfg }); await tx("readwrite", s => s.delete(IDBKeyRange.bound("part:", "part:~"))); setPack(p); home(`Contenido actualizado: ${p.questions.length} preguntas.`); }
   catch (e) { home(e.message || "No se pudieron descargar las preguntas."); }
 }
 function syncView(msg) {
@@ -286,15 +288,16 @@ function syncView(msg) {
   if (cfg) return show(back("Inicio", () => home()), el("h1", {}, "Sincronización"), note,
     el("p", {}, `Repositorio: ${cfg.repo}`), soft(cfg.error || (cfg.at ? `Última vez: ${new Date(cfg.at).toLocaleString("es-ES")}` : "Todavía no se ha sincronizado.")),
     btn("Sincronizar ahora", async () => { await autoSync(); syncView(cfg?.error ? "" : "Sincronizado."); }, "main"),
-    btn("Desactivar en este dispositivo", async () => { cfg = null; await save({ cfg: null }); syncView("Desactivada. Tu progreso sigue en este dispositivo."); }));
+    btn("Desactivar en este dispositivo", async () => { const { device } = cfg; cfg = null; await save({ cfg: null, device }); syncView("Desactivada. Tu progreso sigue en este dispositivo."); }));
   const repo = el("input", { id: "repo", placeholder: "usuario/repositorio", autocapitalize: "none", autocomplete: "off", spellcheck: false }), token = el("input", { id: "token", type: "password", autocomplete: "off" });
   show(back("Inicio", () => home()), el("h1", {}, "Sincronización"), note,
     el("p", {}, "Comparte tu progreso entre dispositivos con un repositorio privado de GitHub. Usa el mismo repositorio y código en cada uno."),
     el("form", { onsubmit: async e => {
-      e.preventDefault(); const c = { repo: repo.value.trim().replace(/^https:\/\/github\.com\//, "").replace(/(\.git)?\/?$/, ""), token: token.value.trim(), device: uid(), seen: {} };
+      e.preventDefault(); const c = { repo: repo.value.trim().replace(/^https:\/\/github\.com\//, "").replace(/(\.git)?\/?$/, ""), token: token.value.trim(), device: await load("device") || uid(), seen: {} };
       if (!/^[\w.-]+\/[\w.-]+$/.test(c.repo) || !c.token) return syncView("Escribe el repositorio como usuario/repositorio y pega el código.");
       try { await check(c); } catch (x) { return syncView(x.message); }
-      cfg = c; await save({ cfg }); await autoSync(); syncView(cfg.error ? "" : "Sincronización activada.");
+      cfg = c; await save({ cfg, device: c.device }); // turning sync off and on keeps the same file
+      await autoSync(); syncView(cfg.error ? "" : "Sincronización activada.");
     } }, el("label", { htmlFor: "repo" }, "Repositorio privado"), repo, el("label", { htmlFor: "token" }, "Código de acceso (token de GitHub)"), token, el("button", { className: "main" }, "Activar")));
 }
 

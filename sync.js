@@ -1,28 +1,51 @@
 // Sync through a private GitHub repository. Each device writes only its own file and reads the others, so nothing is overwritten.
 const API = "https://api.github.com";
 const b64 = s => { const b = new TextEncoder().encode(s); let o = ""; for (let i = 0; i < b.length; i += 32768) o += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(o); };
+const lost = () => Object.assign(new Error("Sin conexión. Se sincronizará más tarde."), { retry: true });
 async function call(cfg, path, opt = {}) {
   let r;
   try { r = await fetch(`${API}/repos/${cfg.repo}${path}`, { cache: "no-store", ...opt, headers: { Authorization: `Bearer ${cfg.token}`, Accept: "application/vnd.github+json", ...opt.headers } }); }
-  catch { throw new Error("Sin conexión. Se sincronizará más tarde."); }
+  catch { throw lost(); }
   if (r.ok || opt.allow?.includes(r.status)) return r;
-  throw new Error(r.status === 401 ? "El código no es válido o ha caducado." : r.status === 404 || r.status === 403 ? "El código no da acceso a ese repositorio." : `GitHub respondió con el error ${r.status}.`);
+  throw Object.assign(new Error(r.status === 401 ? "El código no es válido o ha caducado." : r.status === 404 || r.status === 403 ? "El código no da acceso a ese repositorio." : `GitHub respondió con el error ${r.status}.`), { retry: r.status >= 500 });
 }
-const raw = (cfg, name) => call(cfg, `/contents/${name}`, { headers: { Accept: "application/vnd.github.raw+json" } });
+// Reads JSON, trying again when the connection drops, also halfway through the answer.
+async function get(cfg, path, opt = {}, limit = 60000) {
+  for (let i = 1; ; i++) try {
+    const r = await call(cfg, path, { ...opt, ...(limit && { signal: AbortSignal.timeout?.(limit) }) });
+    try { return await r.json(); } catch { throw lost(); }
+  } catch (e) { if (!e.retry || i === 4) throw e; await new Promise(ok => setTimeout(ok, 1000 * i)); }
+}
+const raw = (cfg, name, limit) => get(cfg, `/contents/${name}`, { headers: { Accept: "application/vnd.github.raw+json" } }, limit);
 export async function check(cfg) {
-  if (!(await (await call(cfg, "")).json()).private) throw new Error("Ese repositorio es público. Usa uno privado.");
+  if (!(await get(cfg, "")).private) throw new Error("Ese repositorio es público. Usa uno privado.");
 }
 // Returns what other devices have, and pushes this device's data. `local()` gives the current data.
 export async function sync(cfg, local, apply) {
   const own = `progress-${cfg.device}.json`, res = await call(cfg, "/contents/", { allow: [404] });
   if (res.status === 404) await check(cfg); // an empty repository also answers 404
-  const files = res.ok ? await res.json() : [], seen = cfg.v === 2 ? { ...cfg.seen } : {}; // before v2, resets in other files were ignored: read them again
+  const files = res.ok ? await res.json().catch(() => { throw lost(); }) : [], seen = cfg.v === 2 ? { ...cfg.seen } : {}; // before v2, resets in other files were ignored: read them again
   for (const f of files) if (/^progress-[a-f0-9]+\.json$/.test(f.name) && f.name !== own && seen[f.name] !== f.sha) {
-    await apply(await (await raw(cfg, f.name)).json()); seen[f.name] = f.sha;
+    await apply(await raw(cfg, f.name)); seen[f.name] = f.sha;
   }
   const { log, exams, resets } = local(), size = [log.length, exams.length, resets.length, resets.filter(r => r.off).length].join(":"), mine = files.find(f => f.name === own);
   if ((!mine || cfg.pushed !== size) && (log.length || resets.length))
     await call(cfg, `/contents/${own}`, { method: "PUT", body: JSON.stringify({ message: "Sync", content: b64(JSON.stringify({ kind: "progress", log, exams, resets })), ...(mine && { sha: mine.sha }) }) });
-  return { v: 2, seen, pushed: size, at: Date.now(), packRemote: files.find(f => f.name === "pack.json")?.sha };
+  const pack = files.find(f => f.name === "pack.json")?.sha;
+  return { v: 2, seen, pushed: size, at: Date.now(), packRemote: pack, packParts: files.find(f => pack && f.name === `pack-${pack.slice(0, 12)}`)?.name };
 }
-export const downloadPack = async cfg => (await raw(cfg, "pack.json")).json();
+// The pack is also stored in small parts. Finished parts are kept in `store`, so a broken download continues where it stopped.
+export async function downloadPack(cfg, store, progress) {
+  try {
+    if (!cfg.packParts) return await raw(cfg, "pack.json", 0);
+    const list = (await get(cfg, `/contents/${cfg.packParts}`)).sort((a, b) => a.name < b.name ? -1 : 1), parts = []; let next = 0, done = 0;
+    await Promise.all([0, 1, 2].map(async () => {
+      while (next < list.length) {
+        const i = next++, f = list[i];
+        if (!(parts[i] = await store.get(f.sha))) await store.put(f.sha, parts[i] = await raw(cfg, `${cfg.packParts}/${f.name}`));
+        progress(++done, list.length);
+      }
+    }));
+    return { ...parts[0], figures: Object.assign({}, ...parts.map(p => p.figures)) };
+  } catch (e) { throw e.retry ? new Error("La descarga se ha cortado. Vuelve a pulsar el botón: seguirá donde se quedó.") : e; }
+}
