@@ -1,0 +1,16 @@
+:root{color-scheme:light dark;--bg:#f4f6f8;--card:#fff;--ink:#17212b;--soft:#5a6875;--line:#d6dde3;--go:#125e8a;--on:#fff;--ok:#176b3a;--okbg:#e2f3e8;--no:#a32a2a;--nobg:#fbe7e6}
+@media(prefers-color-scheme:dark){:root{--bg:#10161c;--card:#1a232c;--ink:#e8edf1;--soft:#9dabb8;--line:#33414d;--go:#7cc4ec;--on:#0b1a24;--ok:#7fd6a0;--okbg:#17352a;--no:#f39a94;--nobg:#402322}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 -apple-system,system-ui,sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:680px;margin:auto;padding:calc(20px + env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) calc(28px + env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left))}
+h1{font-size:28px;line-height:1.2;margin:0 0 6px;text-wrap:balance}h2{font-size:19px;margin:28px 0 10px}p{margin:0 0 14px}.soft{color:var(--soft);font-size:15px}
+button{font:inherit;color:inherit;min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:12px 16px;width:100%;text-align:left;cursor:pointer;margin:0 0 10px}
+button:focus-visible{outline:3px solid var(--go);outline-offset:2px}button:disabled{cursor:default}button.off{opacity:.45}
+.main{background:var(--go);color:var(--on);border-color:var(--go);text-align:center;font-weight:600}
+.link{border:0;background:none;color:var(--go);padding:8px 0;width:auto;margin:0}
+.row{display:flex;justify-content:space-between;gap:12px;align-items:center}.num{font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--soft)}
+.question{font-size:21px;line-height:1.35;font-weight:600;margin:14px 0 18px}
+.right{background:var(--okbg);border-color:var(--ok)}.wrong{background:var(--nobg);border-color:var(--no)}.mark{font-weight:600;font-size:15px;display:block}.right .mark{color:var(--ok)}.wrong .mark{color:var(--no)}
+.why{border-top:1px solid var(--line);padding-top:16px;margin:18px 0}.score{font-size:52px;font-weight:700;line-height:1.1;margin:16px 0 4px}
+.note{padding:12px 14px;border:1px solid var(--line);border-radius:12px}
+.figure{display:block;max-width:100%;max-height:340px;margin:0 auto 18px;background:#fff;border-radius:10px;padding:8px}
