@@ -1,4 +1,4 @@
-import { shuffle, merge, last, mistakes, pickExam, grade, weakSections } from "./core.js";
+import { shuffle, merge, mergeResets, wipes, keep, topicTests, mixedTest, last, mistakes, pickExam, grade, weakSections } from "./core.js";
 import { sync, check, downloadPack } from "./sync.js";
 const root = document.getElementById("app"), picker = document.getElementById("file");
 // ---------- storage (IndexedDB key/value) ----------
@@ -14,9 +14,10 @@ const load = k => tx("readonly", s => s.get(k));
 const save = o => tx("readwrite", s => { for (const [k, v] of Object.entries(o)) v == null ? s.delete(k) : s.put(v, k); });
 
 // log: one record per answer {id, q, choice, ok, t, mode, exam?}. choice null = left blank.
-let pack, log = [], exams = [], exam, cfg, byId = new Map(), tick;
+let pack, log = [], exams = [], resets = [], exam, cfg, byId = new Map(), tick;
 const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, "0")).join("");
-const setPack = p => { pack = p; byId = new Map(p.questions.map(q => [q.id, q])); if (exam && !exam.items.every(i => byId.has(i.q))) { exam = null; save({ exam: null }); } };
+const setPack = p => { pack = p; byId = new Map(p.questions.map(q => [q.id, q])); log = keep(log, resets, topicOf); if (exam && !exam.items.every(i => byId.has(i.q))) { exam = null; save({ exam: null }); } };
+const topicOf = e => byId.get(e.q)?.topic;
 const topicName = id => pack.topics.find(t => t.id === id)?.name || "";
 const openMistakes = () => new Map([...mistakes(log)].filter(([q]) => byId.has(q)));
 const num = x => x.toLocaleString("es-ES", { maximumFractionDigits: 2 });
@@ -43,15 +44,18 @@ function validPack(p) {
     p.questions.every(q => q.id && q.q && Array.isArray(q.options) && q.options.length > 1 && Number.isInteger(q.answer) && q.options[q.answer] != null);
 }
 async function addProgress(d) {
-  const before = log.length, l = merge(log, d.log || []), x = merge(exams, d.exams || []);
-  await save({ log: l, exams: x }); log = l; exams = x; return log.length - before;
+  const before = log.length;
+  resets = mergeResets(resets, d.resets || []); log = keep(merge(log, d.log || []), resets, topicOf); exams = keep(merge(exams, d.exams || []), resets);
+  await save({ log, exams, resets }); return log.length - before;
 }
+// A backup the user picks wins over an earlier reset.
+const restore = d => addProgress({ log: d.log, exams: d.exams, resets: resets.filter(r => d.log.some(e => wipes(r, e.t, topicOf(e))) || (d.exams || []).some(e => wipes(r, e.t))).map(r => ({ ...r, off: true })) });
 picker.onchange = async () => {
   const f = picker.files[0]; picker.value = ""; if (!f) return;
   let msg;
   try {
     const d = JSON.parse(await f.text());
-    if (d.kind === "progress" && Array.isArray(d.log)) msg = `Copia restaurada: ${await addProgress(d)} respuestas nuevas.`;
+    if (d.kind === "progress" && Array.isArray(d.log)) msg = `Copia restaurada: ${await restore(d)} respuestas nuevas.`, autoSync();
     else if (validPack(d)) { await save({ pack: d }); setPack(d); msg = `Contenido importado: ${d.questions.length} preguntas.`; navigator.storage?.persist?.(); }
     else msg = "Este archivo no es un paquete de preguntas ni una copia de progreso.";
   } catch { msg = "No se pudo importar el archivo. Comprueba que es el .json correcto."; }
@@ -84,11 +88,18 @@ function home(msg) {
     h2("Datos"), row("Sincronización", cfg ? (cfg.error ? "Revisar" : "Activada") : "", syncView), btn("Importar preguntas o progreso", () => picker.click()), log.length ? btn("Guardar copia del progreso", backup) : null);
 }
 function topic(t) {
-  const seen = last(log), qs = pack.questions.filter(q => q.topic === t.id), ctx = { mode: "topic", back: () => topic(t), label: "Volver al tema" };
-  const sets = [["Todas", qs], ["Sin ver", qs.filter(q => !seen.has(q.id))], ["Falladas", qs.filter(q => seen.get(q.id)?.ok === false)], ["Oficiales", qs.filter(q => q.origin === "official")]];
-  show(back("Inicio", () => home()), el("h1", {}, t.name), soft("Elige qué preguntas quieres repasar."),
-    sets.map(([name, list]) => row(name, String(list.length), list.length ? () => run(shuffle(list), ctx) : null)),
-    row("Lo más importante", String((pack.keypoints || []).filter(p => p.topic === t.id).length), () => topicPoints(t, () => topic(t))));
+  const seen = last(log), qs = pack.questions.filter(q => q.topic === t.id), tests = topicTests(qs), ctx = { mode: "topic", back: () => topic(t), label: "Volver al tema" };
+  const failed = qs.filter(q => seen.get(q.id)?.ok === false), official = qs.filter(q => q.origin === "official");
+  const start = i => run(shuffle(tests[i]), { ...ctx, next: i + 1 < tests.length ? () => start(i + 1) : null });
+  const pages = l => l[0].page === l.at(-1).page ? `página ${l[0].page}` : `páginas ${l[0].page}-${l.at(-1).page}`;
+  show(back("Inicio", () => home()), el("h1", {}, t.name), 
+    btn(`Test mixto de ${Math.min(12, qs.length)} preguntas`, () => run(mixedTest(qs, last(log)), ctx), "main"), soft("Primero salen las que no has visto y luego las falladas."),
+    failed.length ? row("Repasar falladas", String(failed.length), () => run(shuffle(failed).slice(0, 15), ctx)) : null,
+    official.length ? row("Oficiales", String(official.length), () => run(shuffle(official).slice(0, 15), ctx)) : null,
+    row("Lo más importante", String((pack.keypoints || []).filter(p => p.topic === t.id).length), () => topicPoints(t, () => topic(t))),
+    h2("Tests del tema"), soft("Siguen el orden del temario. Aciertos en el último intento."),
+    tests.map((l, i) => row(`Test ${i + 1}, ${pages(l)}`, l.some(q => seen.has(q.id)) ? `${l.filter(q => seen.get(q.id)?.ok).length}/${l.length}` : `${l.length} sin ver`, () => start(i))),
+    qs.some(q => seen.has(q.id)) ? btn("Reiniciar este tema", () => resetView(t, () => topic(t)), "link") : null);
 }
 
 // ---------- practice with instant feedback ----------
@@ -119,7 +130,7 @@ function summary(list, ctx, results) {
   const good = results.filter(Boolean).length, missed = list.filter((_, i) => !results[i]); autoSync();
   show(el("h1", {}, "Resultado"), el("div", { className: "score" }, `${good}/${list.length}`),
     soft(missed.length ? "Repasa ahora las que has fallado." : "Todas correctas."),
-    missed.length ? btn(`Repetir falladas (${missed.length})`, () => run(shuffle(missed), ctx), "main") : null, btn(ctx.label, ctx.back));
+    missed.length ? btn(`Repetir falladas (${missed.length})`, () => run(shuffle(missed), ctx), "main") : null, ctx.next ? btn("Siguiente test", ctx.next, missed.length ? "" : "main") : null, btn(ctx.label, ctx.back));
 }
 
 // ---------- mistakes ----------
@@ -235,7 +246,23 @@ function statsView() {
     h2("Tendencia"), el("p", {}, `Últimos 7 días: ${plural(a.length, "respuesta", "respuestas")}, ${acc(a)} de aciertos.` + (b.length ? ` Los 7 anteriores: ${plural(b.length, "respuesta", "respuestas")}, ${acc(b)}.` : "")),
     exams.length ? [h2("Simulacros"), examChart(exams.slice(-20)), [...exams].reverse().slice(0, 5).map(examRow)] : null,
     h2("Aciertos por tema"), soft("Último intento de cada pregunta vista."),
-    bars(pack.topics.map(t => { const qs = known.filter(q => q.topic === t.id), r = qs.filter(q => seen.get(q.id).ok).length, all = pack.questions.filter(q => q.topic === t.id).length; return [`${t.id}. ${t.name}`, r, qs.length, `${pct(r, qs.length)}, vistas ${qs.length}/${all}`]; }))]);
+    bars(pack.topics.map(t => { const qs = known.filter(q => q.topic === t.id), r = qs.filter(q => seen.get(q.id).ok).length, all = pack.questions.filter(q => q.topic === t.id).length; return [`${t.id}. ${t.name}`, r, qs.length, `${pct(r, qs.length)}, vistas ${qs.length}/${all}`]; })),
+    btn("Reiniciar todo el progreso", () => resetView(null, statsView), "link")]);
+}
+
+// ---------- reset ----------
+function resetView(t, go) {
+  const count = t ? log.filter(e => topicOf(e) === t.id).length : log.length;
+  show(back("Cancelar", go), el("h1", {}, t ? "Reiniciar este tema" : "Reiniciar todo el progreso"),
+    el("p", {}, t ? `Se borrarán ${plural(count, "respuesta", "respuestas")} de «${t.name}», con sus fallos y estadísticas. Las notas de los simulacros se conservan.`
+      : `Se borrarán ${plural(count, "respuesta", "respuestas")}, los fallos, las estadísticas y ${plural(exams.length, "simulacro", "simulacros")}. Las preguntas se conservan.`),
+    cfg ? el("p", {}, "También se borrará en tus otros dispositivos cuando se sincronicen.") : null,
+    soft("Para poder recuperarlo, guarda antes una copia."), btn("Guardar copia del progreso", backup),
+    btn("Borrar progreso", async () => {
+      const r = [...resets, { id: uid(), t: Date.now(), topic: t?.id ?? null }], next = { resets: r, log: keep(log, r, topicOf), exams: keep(exams, r), exam: t ? exam : null };
+      try { await save(next); } catch { return home("No se pudo borrar el progreso. Inténtalo de nuevo."); }
+      ({ resets, log, exams, exam } = next); autoSync(); home(t ? `Progreso borrado: ${t.name}.` : "Progreso borrado.");
+    }, "danger"));
 }
 
 // ---------- sync ----------
@@ -244,7 +271,7 @@ async function autoSync() {
   if (!cfg) return; if (syncing) { again = true; return syncing; }
   const c = cfg;
   syncing = (async () => {
-    let patch; try { patch = { ...await sync(c, () => ({ log, exams }), addProgress), error: null }; } catch (e) { patch = { error: e.message || "No se pudo sincronizar." }; }
+    let patch; try { patch = { ...await sync(c, () => ({ log, exams, resets }), addProgress), error: null }; } catch (e) { patch = { error: e.message || "No se pudo sincronizar." }; }
     if (cfg === c) { cfg = { ...c, ...patch }; await save({ cfg }).catch(() => {}); }
   })();
   await syncing; syncing = null; if (again) { again = false; return autoSync(); }
@@ -272,7 +299,7 @@ function syncView(msg) {
 }
 
 try {
-  let p; [p, log, exams, exam, cfg] = await Promise.all(["pack", "log", "exams", "exam", "cfg"].map(load)); log ||= []; exams ||= [];
+  let p; [p, log, exams, resets, exam, cfg] = await Promise.all(["pack", "log", "exams", "resets", "exam", "cfg"].map(load)); log ||= []; exams ||= []; resets ||= [];
   if (p) setPack(p); home();
   if (cfg) { const first = root.firstChild; autoSync().then(() => { if (root.firstChild === first) home(); }); }
   document.addEventListener("visibilitychange", () => { if (document.hidden) autoSync(); });

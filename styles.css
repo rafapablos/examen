@@ -8,6 +8,7 @@ button{font:inherit;color:inherit;min-height:48px;border-radius:12px;border:1px 
 button:focus-visible{outline:3px solid var(--go);outline-offset:2px}button:disabled{cursor:default}button.off{opacity:.45}
 .main{background:var(--go);color:var(--on);border-color:var(--go);text-align:center;font-weight:600}
 .link{border:0;background:none;color:var(--go);padding:8px 0;width:auto;margin:0}
+.danger{border-color:var(--no);color:var(--no);text-align:center;font-weight:600}
 .row{display:flex;justify-content:space-between;gap:12px;align-items:center}.num{font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--soft)}
 .question{font-size:21px;line-height:1.35;font-weight:600;margin:14px 0 18px}
 .right{background:var(--okbg);border-color:var(--ok)}.wrong{background:var(--nobg);border-color:var(--no)}.mark{font-weight:600;font-size:15px;display:block}.right .mark{color:var(--ok)}.wrong .mark{color:var(--no)}

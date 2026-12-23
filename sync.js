@@ -16,13 +16,13 @@ export async function check(cfg) {
 export async function sync(cfg, local, apply) {
   const own = `progress-${cfg.device}.json`, res = await call(cfg, "/contents/", { allow: [404] });
   if (res.status === 404) await check(cfg); // an empty repository also answers 404
-  const files = res.ok ? await res.json() : [], seen = { ...cfg.seen };
+  const files = res.ok ? await res.json() : [], seen = cfg.v === 2 ? { ...cfg.seen } : {}; // before v2, resets in other files were ignored: read them again
   for (const f of files) if (/^progress-[a-f0-9]+\.json$/.test(f.name) && f.name !== own && seen[f.name] !== f.sha) {
     await apply(await (await raw(cfg, f.name)).json()); seen[f.name] = f.sha;
   }
-  const { log, exams } = local(), size = `${log.length}:${exams.length}`, mine = files.find(f => f.name === own);
-  if ((!mine || cfg.pushed !== size) && log.length)
-    await call(cfg, `/contents/${own}`, { method: "PUT", body: JSON.stringify({ message: "Sync", content: b64(JSON.stringify({ kind: "progress", log, exams })), ...(mine && { sha: mine.sha }) }) });
-  return { seen, pushed: size, at: Date.now(), packRemote: files.find(f => f.name === "pack.json")?.sha };
+  const { log, exams, resets } = local(), size = [log.length, exams.length, resets.length, resets.filter(r => r.off).length].join(":"), mine = files.find(f => f.name === own);
+  if ((!mine || cfg.pushed !== size) && (log.length || resets.length))
+    await call(cfg, `/contents/${own}`, { method: "PUT", body: JSON.stringify({ message: "Sync", content: b64(JSON.stringify({ kind: "progress", log, exams, resets })), ...(mine && { sha: mine.sha }) }) });
+  return { v: 2, seen, pushed: size, at: Date.now(), packRemote: files.find(f => f.name === "pack.json")?.sha };
 }
 export const downloadPack = async cfg => (await raw(cfg, "pack.json")).json();

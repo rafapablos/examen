@@ -3,6 +3,20 @@ const HOUR = 3600e3, DAY = 24 * HOUR;
 export const GAPS = [0, 20 * HOUR, 4 * DAY - 4 * HOUR]; // wait after the wrong answer, 1st and 2nd correct one
 export const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 export const merge = (...lists) => [...new Map(lists.flat().filter(e => e?.id && e.t).map(e => [e.id, e])).values()].sort((a, b) => a.t - b.t || (a.id < b.id ? -1 : 1));
+// A reset is {id, t, topic?, off?}: it removes what was answered up to t, on every device. off = undone by restoring a backup.
+export const mergeResets = (...lists) => { const m = new Map(); for (const r of lists.flat()) if (r?.id && r.t) m.set(r.id, { ...r, ...((r.off || m.get(r.id)?.off) && { off: true }) }); return [...m.values()]; };
+export const wipes = (r, t, topic) => !r.off && t <= r.t && (r.topic == null || r.topic === topic);
+export const keep = (list, resets, topicOf = () => null) => list.filter(e => !resets.some(r => wipes(r, e.t, topicOf(e))));
+// A topic split into fixed tests of 10 to 15 questions, in syllabus order.
+export function topicTests(questions) {
+  const l = [...questions].sort((a, b) => a.page - b.page || (a.id < b.id ? -1 : 1)), k = Math.ceil(l.length / 13);
+  return Array.from({ length: k }, (_, i) => l.slice(Math.floor(i * l.length / k), Math.floor((i + 1) * l.length / k)));
+}
+// Mixed test: unseen questions first, then the ones last answered wrong, then the rest.
+export function mixedTest(questions, seen, n = 12) {
+  const rank = q => !seen.has(q.id) ? 0 : seen.get(q.id).ok ? 2 : 1;
+  return shuffle(shuffle(questions).sort((a, b) => rank(a) - rank(b)).slice(0, n));
+}
 export const last = log => new Map(log.map(e => [e.q, e]));
 
 // A failed question comes back until it is answered right three times, each when due.
