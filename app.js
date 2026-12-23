@@ -85,7 +85,7 @@ function home(msg) {
     pack.topics.map(t => { const qs = pack.questions.filter(q => q.topic === t.id);
       return row(`${t.id}. ${t.name}`, `${qs.filter(q => seen.get(q.id)?.ok).length}/${qs.length}`, () => topic(t)); }),
     soft("Preguntas acertadas en el último intento."),
-    h2("Datos"), row("Sincronización", cfg ? (cfg.error ? "Revisar" : "Activada") : "", syncView), btn("Importar preguntas o progreso", () => picker.click()), log.length ? btn("Guardar copia del progreso", backup) : null);
+    h2("Datos"), row("Sincronización", cfg ? (cfg.error ? "Revisar" : cfg.name || "Pon tu nombre") : "", syncView), btn("Importar preguntas o progreso", () => picker.click()), log.length ? btn("Guardar copia del progreso", backup) : null);
 }
 function topic(t) {
   const seen = last(log), qs = pack.questions.filter(q => q.topic === t.id), tests = topicTests(qs), ctx = { mode: "topic", back: () => topic(t), label: "Volver al tema" };
@@ -266,15 +266,17 @@ function resetView(t, go) {
 }
 
 // ---------- sync ----------
-let syncing, again;
-async function autoSync() {
-  if (!cfg) return; if (syncing) { again = true; return syncing; }
-  const c = cfg;
-  syncing = (async () => {
-    let patch; try { patch = { ...await sync(c, () => ({ log, exams, resets }), addProgress), error: null }; } catch (e) { patch = { error: e.message || "No se pudo sincronizar." }; }
-    if (cfg === c) { cfg = { ...c, ...patch }; await save({ cfg }).catch(() => {}); }
-  })();
-  await syncing; syncing = null; if (again) { again = false; return autoSync(); }
+let running, again;
+// Waits until everything up to now is synced, also when a sync was already going on.
+function autoSync() {
+  again = true;
+  return running ||= (async () => { while (again) { again = false; await syncOnce(); } running = null; })();
+}
+async function syncOnce() {
+  if (!cfg) return;
+  const c = cfg, same = () => { if (cfg !== c) throw new Error("La configuración ha cambiado."); }; // never mix data after a change of name
+  let patch; try { patch = { ...await sync(c, () => { same(); return { log, exams, resets }; }, d => { same(); return addProgress(d); }), error: null }; } catch (e) { patch = { error: e.message || "No se pudo sincronizar." }; }
+  if (cfg === c) { cfg = { ...c, ...patch }; await save({ cfg }).catch(() => {}); }
 }
 async function getPack() {
   const state = el("p", { className: "soft", role: "status" }, "Puede tardar un poco. No cierres la app.");
@@ -283,22 +285,43 @@ async function getPack() {
   try { const sha = cfg.packRemote, p = await downloadPack(cfg, store, (n, all) => state.textContent = `${n} de ${all} partes. No cierres la app.`); if (!validPack(p)) throw new Error("El archivo de preguntas no es válido."); cfg = { ...cfg, packLocal: sha }; await save({ pack: p, cfg }); await tx("readwrite", s => s.delete(IDBKeyRange.bound("part:", "part:~"))); setPack(p); home(`Contenido actualizado: ${p.questions.length} preguntas.`); }
   catch (e) { home(e.message || "No se pudieron descargar las preguntas."); }
 }
+const slug = name => (name || "").normalize("NFD").replace(/[^a-z0-9]/gi, "").toLowerCase(); // "José Luis" and "jose luis" are the same name
+const field = (id, label, props) => [el("label", { htmlFor: id }, label), el("input", { id, autocomplete: "off", ...props })];
+const keepBox = () => log.length || exams.length ? el("label", { className: "check" }, el("input", { id: "keep", type: "checkbox", checked: true }), "Añadir a este nombre el progreso que hay en este dispositivo. Si lo desmarcas, se quitará de aquí.") : null;
+const nameHelp = () => soft("Solo se comparte el progreso entre dispositivos con el mismo nombre." + (cfg?.names?.length ? ` En uso: ${cfg.names.join(", ")}.` : ""));
+// Starts syncing with `c`. Without `keepData`, this device takes only what is stored under that name.
+async function start(c, keepData, msg) {
+  c.who = slug(c.name);
+  const next = { cfg: c, device: c.device, ...(!keepData && { log: [], exams: [], resets: [], exam: null }) };
+  cfg = c; if (!keepData) { log = []; exams = []; resets = []; exam = null; }
+  await save(next); await autoSync(); syncView(cfg?.error ? "" : msg);
+}
+async function rename(e) {
+  e.preventDefault(); const name = document.getElementById("name").value.trim(), keepData = document.getElementById("keep")?.checked ?? true;
+  if (!slug(name)) return syncView("Escribe un nombre con letras o números.");
+  if (slug(name) === slug(cfg.name)) { cfg = { ...cfg, name }; await save({ cfg }); return syncView("Nombre guardado."); }
+  await autoSync(); if (!cfg) return;
+  if (cfg.error && !keepData) return syncView("No se ha cambiado el nombre: primero hay que guardar tu progreso y no hay conexión.");
+  await start({ ...cfg, name, seen: {}, pushed: null }, keepData, `Sincronizando como ${name}.`);
+}
 function syncView(msg) {
   const note = typeof msg === "string" ? el("p", { className: "note", role: "status" }, msg) : null;
   if (cfg) return show(back("Inicio", () => home()), el("h1", {}, "Sincronización"), note,
-    el("p", {}, `Repositorio: ${cfg.repo}`), soft(cfg.error || (cfg.at ? `Última vez: ${new Date(cfg.at).toLocaleString("es-ES")}` : "Todavía no se ha sincronizado.")),
+    el("p", {}, `Repositorio: ${cfg.repo}`), cfg.name ? el("p", {}, `Nombre: ${cfg.name}`) : el("p", { className: "note" }, "Pon tu nombre para no mezclar tu progreso con el de otras personas."), soft(cfg.error || (cfg.at ? `Última vez: ${new Date(cfg.at).toLocaleString("es-ES")}` : "Todavía no se ha sincronizado.")),
     btn("Sincronizar ahora", async () => { await autoSync(); syncView(cfg?.error ? "" : "Sincronizado."); }, "main"),
+    el("form", { onsubmit: rename }, field("name", cfg.name ? "Cambiar de nombre" : "Tu nombre", { value: cfg.name || "" }), nameHelp(), keepBox(), el("button", {}, "Guardar nombre")),
     btn("Desactivar en este dispositivo", async () => { const { device } = cfg; cfg = null; await save({ cfg: null, device }); syncView("Desactivada. Tu progreso sigue en este dispositivo."); }));
   const repo = el("input", { id: "repo", placeholder: "usuario/repositorio", autocapitalize: "none", autocomplete: "off", spellcheck: false }), token = el("input", { id: "token", type: "password", autocomplete: "off" });
   show(back("Inicio", () => home()), el("h1", {}, "Sincronización"), note,
-    el("p", {}, "Comparte tu progreso entre dispositivos con un repositorio privado de GitHub. Usa el mismo repositorio y código en cada uno."),
+    el("p", {}, "Comparte tu progreso entre dispositivos con un repositorio privado de GitHub. Usa el mismo repositorio, código y nombre en cada uno."),
     el("form", { onsubmit: async e => {
-      e.preventDefault(); const c = { repo: repo.value.trim().replace(/^https:\/\/github\.com\//, "").replace(/(\.git)?\/?$/, ""), token: token.value.trim(), device: await load("device") || uid(), seen: {} };
+      e.preventDefault(); const c = { repo: repo.value.trim().replace(/^https:\/\/github\.com\//, "").replace(/(\.git)?\/?$/, ""), token: token.value.trim(), name: document.getElementById("name").value.trim(), device: await load("device") || uid(), seen: {} };
       if (!/^[\w.-]+\/[\w.-]+$/.test(c.repo) || !c.token) return syncView("Escribe el repositorio como usuario/repositorio y pega el código.");
+      if (!slug(c.name)) return syncView("Escribe tu nombre con letras o números.");
+      const keepData = document.getElementById("keep")?.checked ?? true;
       try { await check(c); } catch (x) { return syncView(x.message); }
-      cfg = c; await save({ cfg, device: c.device }); // turning sync off and on keeps the same file
-      await autoSync(); syncView(cfg.error ? "" : "Sincronización activada.");
-    } }, el("label", { htmlFor: "repo" }, "Repositorio privado"), repo, el("label", { htmlFor: "token" }, "Código de acceso (token de GitHub)"), token, el("button", { className: "main" }, "Activar")));
+      await start(c, keepData, "Sincronización activada.");
+    } }, el("label", { htmlFor: "repo" }, "Repositorio privado"), repo, el("label", { htmlFor: "token" }, "Código de acceso (token de GitHub)"), token, field("name", "Tu nombre"), nameHelp(), keepBox(), el("button", { className: "main" }, "Activar")));
 }
 
 try {

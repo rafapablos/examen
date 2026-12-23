@@ -1,4 +1,4 @@
-// Sync through a private GitHub repository. Each device writes only its own file and reads the others, so nothing is overwritten.
+// Sync through a private GitHub repository. Each device writes only its own file and reads the others with the same name, so nothing is overwritten and people do not mix.
 const API = "https://api.github.com";
 const b64 = s => { const b = new TextEncoder().encode(s); let o = ""; for (let i = 0; i < b.length; i += 32768) o += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(o); };
 const lost = () => Object.assign(new Error("Sin conexión. Se sincronizará más tarde."), { retry: true });
@@ -20,19 +20,21 @@ const raw = (cfg, name, limit) => get(cfg, `/contents/${name}`, { headers: { Acc
 export async function check(cfg) {
   if (!(await get(cfg, "")).private) throw new Error("Ese repositorio es público. Usa uno privado.");
 }
+// File names: progress-WHO-DEVICE.json, or progress-DEVICE.json while no name is set.
 // Returns what other devices have, and pushes this device's data. `local()` gives the current data.
 export async function sync(cfg, local, apply) {
-  const own = `progress-${cfg.device}.json`, res = await call(cfg, "/contents/", { allow: [404] });
+  const group = cfg.who ? `progress-${cfg.who}-` : "progress-", own = `${group}${cfg.device}.json`, res = await call(cfg, "/contents/", { allow: [404] });
   if (res.status === 404) await check(cfg); // an empty repository also answers 404
   const files = res.ok ? await res.json().catch(() => { throw lost(); }) : [], seen = cfg.v === 2 ? { ...cfg.seen } : {}; // before v2, resets in other files were ignored: read them again
-  for (const f of files) if (/^progress-[a-f0-9]+\.json$/.test(f.name) && f.name !== own && seen[f.name] !== f.sha) {
+  for (const f of files) if (f.name.startsWith(group) && /^[a-f0-9]+\.json$/.test(f.name.slice(group.length)) && (f.name !== own || cfg.pushed == null) && seen[f.name] !== f.sha) {
     await apply(await raw(cfg, f.name)); seen[f.name] = f.sha;
   }
   const { log, exams, resets } = local(), size = [log.length, exams.length, resets.length, resets.filter(r => r.off).length].join(":"), mine = files.find(f => f.name === own);
   if ((!mine || cfg.pushed !== size) && (log.length || resets.length))
     await call(cfg, `/contents/${own}`, { method: "PUT", body: JSON.stringify({ message: "Sync", content: b64(JSON.stringify({ kind: "progress", log, exams, resets })), ...(mine && { sha: mine.sha }) }) });
   const pack = files.find(f => f.name === "pack.json")?.sha;
-  return { v: 2, seen, pushed: size, at: Date.now(), packRemote: pack, packParts: files.find(f => pack && f.name === `pack-${pack.slice(0, 12)}`)?.name };
+  const names = [...new Set(files.map(f => f.name.match(/^progress-([a-z0-9]+)-[a-f0-9]+\.json$/)?.[1]).filter(Boolean))].sort();
+  return { v: 2, names, seen, pushed: size, at: Date.now(), packRemote: pack, packParts: files.find(f => pack && f.name === `pack-${pack.slice(0, 12)}`)?.name };
 }
 // The pack is also stored in small parts. Finished parts are kept in `store`, so a broken download continues where it stopped.
 export async function downloadPack(cfg, store, progress) {

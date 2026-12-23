@@ -21,6 +21,7 @@ h3{font-size:17px;margin:20px 0 4px}section{border-top:1px solid var(--line);pad
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}.pair button{text-align:center}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:8px;margin-bottom:18px}.grid button{padding:0;margin:0;text-align:center;font-variant-numeric:tabular-nums}
 label{display:block;font-weight:600;margin:12px 0 6px}select,input:not([hidden]){font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:12px;width:100%;min-height:48px;padding:10px 14px;margin:0 0 14px}
+.check{display:flex;gap:12px;align-items:center;font-weight:400}.check input:not([hidden]){width:24px;height:24px;min-height:0;flex:none;margin:0}
 details{border-top:1px solid var(--line);padding:12px 0}summary{cursor:pointer;font-weight:600}details[open] summary{margin-bottom:12px}
 .tiles{display:grid;grid-template-columns:1fr 1fr;gap:18px 14px;margin:18px 0}.tile strong{display:block;font-size:26px;line-height:1.2}
 .bars>div{margin:0 0 14px}.bars .num{white-space:normal;text-align:right;font-size:15px}.track{height:8px;border-radius:4px;background:var(--line);margin-top:6px;overflow:hidden}.fill{display:block;height:100%;background:var(--go);border-radius:0 4px 4px 0}
